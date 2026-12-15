@@ -50,7 +50,7 @@ function home(){
 }
 function menu(){
  mode='';start=null;
- let descriptions={table:level===2?'Relaciona cada símbolo con su elemento.':'Marca los números de oxidación de cada elemento.',place:'Encuentra 30 elementos en la tabla vacía.',formula:'Lee el nombre y elige su fórmula.',name:'Mira la fórmula y marca todos sus nombres válidos.'};
+ let descriptions={table:level===2?'Relaciona cada símbolo con su elemento.':'Marca los números de oxidación de cada elemento.',place:'Completa la tabla con 30 elementos.',formula:'Lee el nombre y elige su fórmula.',name:'Mira la fórmula y marca todos sus nombres válidos.'};
  show('menu','<div class="row">'+pill()+link('Cambiar curso','home')+'</div><h1>¿Qué quieres practicar?</h1>'+
  Object.keys(modes).filter(k=>level===4||k!=='place').map(k=>'<button data-do="'+k+'" class="select">'+icon(k)+'<span><b>'+modes[k]+'</b><small>'+descriptions[k]+'</small></span></button>').join(''),'menu')
 }
@@ -238,27 +238,43 @@ function boardQuestion(q,top){
  const buttons=cells.map((cell,i)=>'<button class="slot" aria-label="'+cell.where+'" data-cell="'+i+'" style="grid-column:'+colIndex(cell.group)+';grid-row:'+(cell.period+1)+'"></button>').join('');
  show('question',top+'<div class="subject">4º ESO · Colocar elementos</div>'+
   '<h1 class="prompt">'+q.prompt+'</h1><p class="instruction">Toca su casilla en la tabla periódica.</p>'+
-  '<div class="viewport"><div class="board'+(zoomBoard?' zoomed':'')+'" role="group" aria-label="Tabla periódica vacía">'+cols+buttons+'</div></div>'+
+  '<div class="viewport"><div class="board'+(zoomBoard?' zoomed':'')+'" role="group" aria-label="Tabla periódica">'+cols+buttons+'</div></div>'+
   '<div class="boardfoot"><div id="response" role="status"></div><button id="zoom" class="link" data-do="zoom" aria-pressed="'+zoomBoard+'">'+(zoomBoard?'Ver tabla completa':'Ampliar tabla')+'</button></div>'+
   '<button class="action primary" data-do="next" hidden id="submit">Siguiente elemento</button>','placing');
+ paintBoard();
  start=performance.now()
 }
+function paintBoard(){
+ // Un hueco marcado en rojo sigue disponible hasta que se coloca su elemento.
+ const placed=new Map(results.map(r=>[r.q.cell,r]));
+ const misses=new Set(results.filter(r=>!r.ok).map(r=>r.guess));
+ const last=locked?results.at(-1):null;
+ app.querySelectorAll('.slot').forEach((el,i)=>{
+  const cell=cells[i],result=placed.get(cell),miss=!result&&misses.has(cell);
+  el.disabled=locked||!!result;
+  el.className='slot';
+  el.textContent=result?cell.s:'';
+  let label=cell.where;
+  if(result){
+   el.classList.add(result.ok?'hit':'corrected');
+   label=cell.n+' · '+cell.where+(result.ok?' · Acierto':' · Corregido')
+  }else if(miss){
+   el.classList.add('miss');
+   label+=' · Fallo anterior, disponible'
+  }
+  if(last&&(cell===last.q.cell||cell===last.guess))el.classList.add('latest');
+  el.setAttribute('aria-label',label)
+ })
+}
 function placeAnswer(i){
- if(locked||mode!=='place'||page!=='question')return;
+ if(locked||mode!=='place'||page!=='question'||results.some(r=>r.q.cell===cells[i]))return;
  locked=true;elapsed=runTime();start=null;updateTime();
  const q=questions[results.length],guess=cells[i],ok=guess===q.cell;
- results.push({q,selected:[q.options[i]],ok});
+ results.push({q,guess,selected:[q.options[i]],ok});
  beep(ok?[530,670,800]:[300,205],.095);
  const board=app.querySelector('.board');
  board.classList.remove('zoomed');$('zoom').hidden=true;
- board.querySelectorAll('.slot').forEach((el,j)=>{
-  el.disabled=true;
-  const cell=cells[j];
-  if(cell!==q.cell&&cell!==guess)return;
-  el.textContent=cell.s;
-  el.classList.add(cell===q.cell?'hit':'miss');
-  el.setAttribute('aria-label',cell.n+' · '+cell.where)
- });
+ paintBoard();
  app.querySelector('.steps .active').className=ok?'good':'bad';
  $('response').innerHTML='<div class="feedback '+(ok?'':'fail')+'">'+(ok?'✓ ¡Bien!':'× Incorrecto')+'</div><span>'+q.cell.s+' · '+q.cell.where+'</span>';
  const next=$('submit');next.hidden=false;
@@ -333,7 +349,7 @@ function finish(){
 }
 function popup(to){
  let leave=to!=='help';
- modal.innerHTML='<h2 id="modalTitle">'+(leave?'¿Salir de la partida?':'Cómo jugar')+'</h2>'+(leave?'<p>Se perderán las respuestas de esta ronda.</p>':'<p>Elige tu curso y un modo. Las rondas tienen <b>10 preguntas</b>, salvo <b>Colocar elementos</b> en 4.º. En ese juego, toca la casilla de cada uno de los 30 elementos para ver el resultado al instante.</p><p>En <b>Tabla periódica</b>, relaciona símbolos y nombres en 2.º. En 4.º marca todos los números de oxidación de la tabla de clase, incluidos los que van entre paréntesis.</p><p>En <b>Formular</b>, elige una fórmula. En <b>Nombrar</b>, selecciona todos los nombres válidos entre los que aparecen.</p><p>En 4.º omitimos el número romano si el metal solo tiene un número de oxidación en la tabla de clase.</p><p>En los modos con opciones, marca todas las respuestas correctas y ninguna incorrecta. Pulsa <b>Comprobar</b>. La nota se calcula sobre 10. El reloj se para mientras lees cada corrección.</p><a class="link offline" href="QuimiLab.html" download="QuimiLab.html">Descargar el juego para usarlo sin conexión</a>')+'<div class="actions">'+(leave?action('Seguir','close',true)+action('Salir',to):action('Entendido','close',true))+'</div>';
+ modal.innerHTML='<h2 id="modalTitle">'+(leave?'¿Salir de la partida?':'Cómo jugar')+'</h2>'+(leave?'<p>Se perderán las respuestas de esta ronda.</p>':'<p>Elige tu curso y un modo. Las rondas tienen <b>10 preguntas</b>, salvo <b>Colocar elementos</b> en 4.º. Toca la casilla de cada uno de los 30 elementos. Los aciertos se quedan en verde. Si fallas, el hueco que has tocado queda en rojo y el símbolo aparece en naranja en su sitio. Puedes volver a elegir los huecos rojos.</p><p>En <b>Tabla periódica</b>, relaciona símbolos y nombres en 2.º. En 4.º marca todos los números de oxidación de la tabla de clase, incluidos los que van entre paréntesis.</p><p>En <b>Formular</b>, elige una fórmula. En <b>Nombrar</b>, selecciona todos los nombres válidos entre los que aparecen.</p><p>En 4.º omitimos el número romano si el metal solo tiene un número de oxidación en la tabla de clase.</p><p>En los modos con opciones, marca todas las respuestas correctas y ninguna incorrecta. Pulsa <b>Comprobar</b>. La nota se calcula sobre 10. El reloj se para mientras lees cada corrección.</p><a class="link offline" href="QuimiLab.html" download="QuimiLab.html">Descargar el juego para usarlo sin conexión</a>')+'<div class="actions">'+(leave?action('Seguir','close',true)+action('Salir',to):action('Entendido','close',true))+'</div>';
  modal.showModal()
 }
 function go(k){

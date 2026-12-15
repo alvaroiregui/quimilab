@@ -171,7 +171,12 @@ dialog{max-height:90svh;overflow:auto}
 .slot:enabled:active{background:#ab88ee}
 @media(hover:hover){.slot:enabled:hover{background:#6650a0;border-color:#e0c3ff;transform:none;filter:none}}
 .slot.hit{background:#61efbf;color:#132b39;border-color:#a1ffdb}
-.slot.miss{background:#ff93a1;color:#471f36;border-color:#ffd0d8}
+.slot.corrected{background:#ffa047;color:#412003;border-color:#ffce86}
+.slot.miss{background:#ee5269;color:#fff;border-color:#ff95a4}
+.slot.miss:enabled:hover{background:#fb677a;border-color:#ffe0e4}
+.slot.miss::before{content:"×";font-weight:900;color:#420c26}
+.slot.latest{outline:2px solid #fff9ed;outline-offset:-2px;box-shadow:inset 0 0 0 3px #201c43}
+.slot:disabled{opacity:1;-webkit-text-fill-color:currentColor}
 .boardfoot{display:flex;align-items:center;justify-content:center;min-height:36px;margin-top:8px}
 .boardfoot #response{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 14px}
 .boardfoot .feedback{margin:0}
