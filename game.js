@@ -1,8 +1,9 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const app=$('app'),modal=$('modal');
-const modes={table:'Tabla periódica',formula:'Formular',name:'Nombrar'};
+const modes={table:'Tabla periódica',place:'Colocar elementos',formula:'Formular',name:'Nombrar'};
 const icons={
+ place:'<path fill="#9f93ee" d="M1 4h5v5H1zm0 6h5v5H1zm0 6h5v5H1zm6-6h5v5H7zm0 6h5v5H7zm6 0h5v5h-5z"/><path fill="#74f6c8" d="M13 1h8v2h2v7h-2v2h-2v2h-3v-2h-2v-2h-2V3h1z"/><path fill="#272455" d="M16 4h4v4h-4z"/>',
  sound:'<path d="M1 8h5l6-5v18l-6-5H1z" fill="currentColor"/><path d="M16 8q4 4 0 8m3-12q8 8 0 16" fill="none" stroke="currentColor" stroke-width="2.4"/>',
  mute:'<path d="M1 8h5l6-5v18l-6-5H1z" fill="currentColor"/><path d="M15 8l8 8m0-8-8 8" stroke="currentColor" stroke-width="2.5"/>',
  pad:'<path fill="currentColor" d="M4 5h16v2h2v3h1v9h-5v-2h-2v-2H8v2H6v2H1v-9h1V7h2z"/><path fill="#342658" d="M6 8h2v2h2v2H8v2H6v-2H4v-2h2zm9 3h2v2h-2zm3-3h2v2h-2z"/>',
@@ -45,13 +46,13 @@ function home(){
  level=0;start=null;
  show('home','<h1 class="heading"><span class="spark"></span>'+pixel('¿En qué curso estás?')+'<span class="spark"></span></h1><div class="courses">'+
  [2,4].map(l=>'<button class="course '+(l===4?'purple':'')+'" aria-label="'+l+'º ESO" data-do="level'+l+'"><span class="tilewrap"><span class="tile"><span class="artbox"><canvas aria-hidden="true" data-art="'+(l===2?'flask':'atom')+'"></canvas></span><span class="courseLabel">'+pixel(l+'º ESO')+'</span></span></span></button>').join('')+
- '</div><div class="hint">'+icon('pad')+'10 preguntas por partida</div>')
+ '</div><div class="hint">'+icon('pad')+'Rondas de 10 o 30 preguntas</div>')
 }
 function menu(){
  mode='';start=null;
- let descriptions={table:level===2?'Relaciona cada símbolo con su elemento.':'Marca los números de oxidación de cada elemento.',formula:'Lee el nombre y elige su fórmula.',name:'Mira la fórmula y marca todos sus nombres válidos.'};
+ let descriptions={table:level===2?'Relaciona cada símbolo con su elemento.':'Marca los números de oxidación de cada elemento.',place:'Encuentra 30 elementos en la tabla vacía.',formula:'Lee el nombre y elige su fórmula.',name:'Mira la fórmula y marca todos sus nombres válidos.'};
  show('menu','<div class="row">'+pill()+link('Cambiar curso','home')+'</div><h1>¿Qué quieres practicar?</h1>'+
- Object.keys(modes).map(k=>'<button data-do="'+k+'" class="select">'+icon(k)+'<span><b>'+modes[k]+'</b><small>'+descriptions[k]+'</small></span></button>').join(''),'menu')
+ Object.keys(modes).filter(k=>level===4||k!=='place').map(k=>'<button data-do="'+k+'" class="select">'+icon(k)+'<span><b>'+modes[k]+'</b><small>'+descriptions[k]+'</small></span></button>').join(''),'menu')
 }
 function filter(){
  show('filter','<div class="row">'+pill()+link('Cambiar modo','menu')+'</div><h1>'+modes[mode]+'</h1><p>Elige qué compuestos quieres practicar.</p><div class="filter">'+action('Mezcla de todos','play-all',true)+
@@ -74,7 +75,125 @@ function tableRound(l){
  })
 }
 function namesOf(c,l){return c.names.concat(l===4&&c.more?c.more:[])}
+// Cada familia comparte elemento central. El metal no cambia en una pregunta.
+const ionSeries=[
+ 'NO3 NO2','SO4 SO3','CO3 CO2','PO4 PO3','BO3 BO2',
+ 'ClO ClO2 ClO3 ClO4','BrO BrO2 BrO3 BrO4','IO IO2 IO3 IO4',
+ 'CrO4 Cr2O7','MnO4 MnO4_2','SeO3 SeO4','TeO4 TeO3','AsO4 AsO3',
+ 'HS S HSO3 HSO4','HSe Se HSeO3 HSeO4','HTe Te HTeO3 HTeO4',
+ 'HCO3 HCO2 CO3','HSO3 HSO4 SO3 SO4','HPO4 H2PO4 HPO3 H2PO3',
+ 'H2BO3 HBO3 BO3','HAsO3 HAsO4 H2AsO3 H2AsO4','HSeO3 HSeO4 SeO3 SeO4'
+].map(s=>s.split(' '));
+const relatedIons={...radicals,CO2:['carbonito',2],BO2:['metaborato',1],IO4:['peryodato',1],
+ MnO4_2:['manganato',2],TeO3:['telurito',2],AsO3:['arsenito',3],
+ HTeO3:['hidrogenotelurito',1],HTeO4:['hidrogenotelurato',1],
+ H2AsO3:['dihidrogenoarsenito',1],H2AsO4:['dihidrogenoarsenato',1]};
+const omitStock='En clase omitimos el número romano si el metal tiene un solo número de oxidación en la tabla.';
+function altSalts(c,name){
+ const {tag:r,core:s,ion:{p,a,b}}=c,metal=elems[s],fixed=metal.ox.length===1;
+ const others=metal.ox.filter(v=>v!==p);
+ const other=fixed?p:pick(others.filter(v=>v<=4).length?others.filter(v=>v<=4):others);
+ const stock=(v,show=!fixed)=>' de '+metal.n+(show?'('+roman[v]+')':'');
+ const label=(t,ending)=>cap(relatedIons[t][0])+ending;
+ const pair=(t,num=p)=>{
+  const charge=relatedIons[t][1],d=gcd(num,charge);
+  return ionFormula(s,t.split('_')[0],charge/d,num/d)
+ };
+ const countFormula=(a1,b1)=>ionFormula(s,r,a1,b1);
+ const countName=(a1,b1)=>cap((r==='O'&&a1===1&&b1===1?'mon':pref[b1])+radicals[r][0]+' de '+pref[a1]+metal.n);
+ const ratios=[[a,b-1],[a,b+1],[a-1,b],[a+1,b],[b,a],[1,1],[1,2],[1,3],[2,1]];
+ const wrongRatio=shuffle(ratios.filter(([i,j])=>i>0&&j>0&&i*b!==a*j&&gcd(i,j)===1))
+  .sort(([i,j],[k,l])=>Math.abs(i-a)+Math.abs(j-b)-Math.abs(k-a)-Math.abs(l-b));
+ if(c.k==='s'||c.k==='d'){
+  const group=ionSeries.find(g=>g[0]===r)||ionSeries.find(g=>g.includes(r)&&g[0].startsWith('H')===r.startsWith('H'));
+  const related=group.filter(t=>t!==r);
+  const twin={HPO3:'H2PO3',H2PO3:'HPO3',HPO4:'H2PO4',H2PO4:'HPO4'};
+  const near=twin[r]||related[0],rest=related.filter(t=>t!==near);
+  if(name){
+   const alt=stock(other,true);
+   const main=stock(p);
+   // No añadir opciones de relleno si solo hay dos nombres que contrastar.
+   if(fixed&&group.length===2&&Math.random()<.5)return [label(near,main)];
+   if(fixed&&['Cl','Br','I'].some(x=>r.startsWith(x+'O')))return related.map(t=>label(t,main));
+   if(fixed&&rest.length&&r!=='HPO4'&&r!=='H2PO4'&&Math.random()<.55)return related.map(t=>label(t,main));
+   return [label(near,main),label(r,alt),label(near,alt)];
+  }
+  let mistakes=[pair(near),fixed?countFormula(...wrongRatio[0]):pair(r,other)];
+  if(rest.length)mistakes.push(pair(pick(rest)));
+  else if(!fixed)mistakes.push(pair(near,other));
+  return mistakes;
+ }
+ const candidates=wrongRatio.map(([i,j])=>name?countName(i,j):countFormula(i,j));
+ if(fixed){
+  if(name)candidates.splice(1,0,label(r,stock(p,true)));
+  if(r==='O'&&[1,2].includes(p)){
+   candidates.unshift(name?'Peróxido de '+metal.n:s+(p===1?'2':'')+'O2')
+  }
+ }else{
+  const d=gcd(other,radicals[r][1]);
+  if(name)candidates.unshift(label(r,stock(other)),countName(radicals[r][1]/d,other/d));
+  else candidates.unshift(pair(r,other))
+ }
+ return candidates.slice(0,name?4:pick([2,3]))
+}
+function altMolecules(c,name){
+ const {tag:r,f,core:s}=c;
+ if(c.k==='a'){
+  const other=bank.filter(x=>x.k==='a'&&x.core===s&&x!==c);
+  return shuffle(other).map(x=>name?x.names[0]:x.f)
+ }
+ if(r==='per'){
+  const n=elems[s].n,mono=f.includes('2O');
+  return name?['Óxido de '+n,(mono?'Dióxido de ':'Dióxido de di')+n]:
+    [s+(mono?'2':'')+'O',s+(mono?'O2':'2O2')]
+ }
+ if(r==='aq'||r==='HX'){
+  const pure=f.split(' ')[0],symbol=pure.replace(/^H2?/,'');
+  const root=radicals[symbol][0],two=pure.startsWith('H2');
+  if(name){
+   if(r==='aq'){
+    const acids=bank.filter(x=>x.k==='a'&&x.core===symbol);
+    return acids.length?shuffle(acids).slice(0,2).map(x=>x.names[0]):['Fluoruro de dihidrógeno','Difluoruro de hidrógeno']
+   }
+   return [cap(root)+' de '+(two?'tri':'di')+'hidrógeno','Di'+root+' de hidrógeno']
+  }
+  const suffix=r==='aq'?' (aq)':'';
+  return ['H'+(two?'':'2')+symbol+suffix,'H'+symbol+'2'+suffix]
+ }
+ if(r==='H'){
+  const n=elems[s].n;
+  return [2,3,4].filter(i=>i!==+f.at(-1)).map(i=>name?cap(pref[i])+'hidruro de '+n:s+'H'+i)
+ }
+ if(r==='hal'){
+  const x=f.match(/(Cl|Br|I)/)[0];
+  return [1,3,5,7].map(i=>['O'+(i===1?'':i)+x+'2','Di'+radicals[x][0]+' de '+pref[i]+'oxígeno']).filter(v=>v[0]!==f).map(v=>v[name?1:0])
+ }
+ const [,central,i,partner,j]=f.match(/^([A-Z][a-z]?)(\d?)([A-Z][a-z]?)(\d?)$/);
+ const atom=elems[central],val=roman.indexOf(c.names[1].match(/\(([IV]+)\)/)[1]);
+ const alt=shuffle(atom.ox.filter(v=>v>0&&v!==val)),q=radicals[partner][1];
+ const ratios=alt.map(v=>[q/gcd(q,v),v/gcd(q,v)]).concat([[1,1],[1,2],[1,3],[1,4],[2,3]]);
+ const changed=ratios.filter(([a,b])=>a!==(+i||1)||b!==(+j||1));
+ if(!name)return changed.map(([a,b])=>ionFormula(central,partner,a,b)).slice(0,3);
+ const [a,b]=changed[0];
+ return [cap(r)+' de '+atom.n+'('+roman[alt[0]||val-1]+')',
+  cap((r==='óxido'&&a===1&&b===1?'mon':pref[b])+r+' de '+pref[a]+atom.n)]
+}
+function challenge(c,m){
+ const name=m==='name',names=namesOf(c,4),answers=name?names:[sub(c.f)];
+ let choices=c.ion?altSalts(c,name):altMolecules(c,name);
+ if(!name)choices=choices.map(sub);
+ const options=shuffle([...new Set([...answers,...choices])].slice(0,4));
+ let tip=c.tip;
+ if(c.ion&&name&&elems[c.core].ox.length===1&&options.some(t=>/\([IV]+\)/.test(t)))tip+=' '+omitStock;
+ if(c.tag==='HPO4'||c.tag==='H2PO4')tip='HPO₄²⁻ es hidrogenofosfato y H₂PO₄⁻ es dihidrogenofosfato. '+tip;
+ const multi=name&&['b','h'].includes(c.k)&&c.tag!=='aq'&&c.tag!=='hal';
+ return {type:name?'names':'formula',kind:kinds[c.k],prompt:name?sub(c.f):pick(names),
+  desc:!name?'Elige la fórmula correcta.':multi?'Marca todos los nombres correctos.':'Elige el nombre según las reglas de clase.',
+  answers,options,multi,tip}
+}
+
 function compoundQuestion(c,pool,m,l){
+ if(l===4)return challenge(c,m);
  const name=m==='name',names=namesOf(c,l),answers=name?names:[sub(c.f)];
  let others=pool.filter(x=>x!==c&&x.k===c.k);
  const rank=x=>(x.tag===c.tag?9:0)+(x.core===c.core?8:0)+(x.core===c.core&&x.tag===c.tag?40:0)+(x.tag.replace(/[0-9]/g,'')===c.tag.replace(/[0-9]/g,'')?7:0)+(c.k==='a'&&c.f.slice(0,2)===x.f.slice(0,2)?2:0)+Math.random()*5;
@@ -93,7 +212,63 @@ function compoundQuestion(c,pool,m,l){
  let options=shuffle([...answers,...[...new Set(falseOpts)].filter(x=>!answers.includes(x)).slice(0,4-answers.length)]);
  return {multi:name&&(c.k==='b'||c.k==='h'),type:name?'names':'formula',kind:kinds[c.k],prompt:name?sub(c.f):pick(names),desc:name?(names.length===1&&c.k!=='b'&&c.k!=='h'?'Elige el nombre correcto.':'Marca todos los nombres correctos.'):'Elige la fórmula correcta.',options,answers,tip:c.tip}
 }
+// Grupos visibles en la tabla de 4.º. El espacio tras el grupo 2 no es una casilla.
+const groups=[1,2,6,7,8,9,10,11,12,13,14,15,16,17,18];
+const cells=[
+ [1,1,'H'],[1,18,'He'],
+ [2,1,'Li Be'],[2,13,'B C N O F Ne'],
+ [3,1,'Na Mg'],[3,13,'Al Si P S Cl Ar'],
+ [4,1,'K Ca'],[4,6,'Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr'],
+ [5,1,'Rb Sr'],[5,10,'Pd Ag Cd In Sn Sb Te I Xe'],
+ [6,1,'Cs Ba'],[6,10,'Pt Au Hg Tl Pb'],[6,18,'Rn'],
+ [7,1,'Fr Ra']
+].flatMap(([period,start,symbols])=>symbols.split(' ').map((s,i)=>({
+ s,period,group:start+i,n:cap(elems[s].n),where:'Grupo '+(start+i)+', período '+period
+})));
+function placeRound(){
+ return shuffle(cells).slice(0,30).map(cell=>({
+  type:'place',prompt:cell.n,cell,answers:[cell.n+' ('+cell.s+') · '+cell.where],
+  tip:'',options:cells.map(t=>t.n+' ('+t.s+') · '+t.where)
+ }))
+}
+let zoomBoard=false;
+const colIndex=g=>groups.indexOf(g)+(g>2?2:1);
+function boardQuestion(q,top){
+ const cols=groups.map(g=>'<span style="grid-column:'+colIndex(g)+';grid-row:1">'+g+'</span>').join('');
+ const buttons=cells.map((cell,i)=>'<button class="slot" aria-label="'+cell.where+'" data-cell="'+i+'" style="grid-column:'+colIndex(cell.group)+';grid-row:'+(cell.period+1)+'"></button>').join('');
+ show('question',top+'<div class="subject">4º ESO · Colocar elementos</div>'+
+  '<h1 class="prompt">'+q.prompt+'</h1><p class="instruction">Toca su casilla en la tabla periódica.</p>'+
+  '<div class="viewport"><div class="board'+(zoomBoard?' zoomed':'')+'" role="group" aria-label="Tabla periódica vacía">'+cols+buttons+'</div></div>'+
+  '<div class="boardfoot"><div id="response" role="status"></div><button id="zoom" class="link" data-do="zoom" aria-pressed="'+zoomBoard+'">'+(zoomBoard?'Ver tabla completa':'Ampliar tabla')+'</button></div>'+
+  '<button class="action primary" data-do="next" hidden id="submit">Siguiente elemento</button>','placing');
+ start=performance.now()
+}
+function placeAnswer(i){
+ if(locked||mode!=='place'||page!=='question')return;
+ locked=true;elapsed=runTime();start=null;updateTime();
+ const q=questions[results.length],guess=cells[i],ok=guess===q.cell;
+ results.push({q,selected:[q.options[i]],ok});
+ beep(ok?[530,670,800]:[300,205],.095);
+ const board=app.querySelector('.board');
+ board.classList.remove('zoomed');$('zoom').hidden=true;
+ board.querySelectorAll('.slot').forEach((el,j)=>{
+  el.disabled=true;
+  const cell=cells[j];
+  if(cell!==q.cell&&cell!==guess)return;
+  el.textContent=cell.s;
+  el.classList.add(cell===q.cell?'hit':'miss');
+  el.setAttribute('aria-label',cell.n+' · '+cell.where)
+ });
+ app.querySelector('.steps .active').className=ok?'good':'bad';
+ $('response').innerHTML='<div class="feedback '+(ok?'':'fail')+'">'+(ok?'✓ ¡Bien!':'× Incorrecto')+'</div><span>'+q.cell.s+' · '+q.cell.where+'</span>';
+ const next=$('submit');next.hidden=false;
+ next.textContent=results.length===questions.length?'Ver resultado':'Siguiente elemento';
+ next.focus({preventScroll:true});
+ if(next.getBoundingClientRect().bottom>innerHeight-8)next.scrollIntoView({block:'end'})
+}
+
 function round(l,m,f){
+ if(l===4&&m==='place')return placeRound();
  if(m==='table')return tableRound(l);
  const pool=bank.filter(c=>c.l<=l);
  let plan=f==='all'?(l===2?'bbbbbbbhhh':'bbhaaassdd'):f.repeat(10),items=[];
@@ -107,7 +282,7 @@ function round(l,m,f){
  return shuffle(items).map(c=>compoundQuestion(c,pool,m,l))
 }
 function play(f){
- family=f;questions=round(level,mode,f);elapsed=0;results=[];question()
+ zoomBoard=false;family=f;questions=round(level,mode,f);elapsed=0;results=[];question()
 }
 function runTime(){return elapsed+(start===null?0:performance.now()-start)}
 function updateTime(){if($('time'))$('time').textContent=timeString(runTime())}
@@ -116,7 +291,9 @@ function question(){
  selected=[];locked=false;
  let q=questions[results.length];
  let steps=questions.map((v,i)=>'<i class="'+(i===results.length?'active':i>results.length?'':results[i].ok?'good':'bad')+'"></i>').join('');
- show('question','<div class="row">'+link('Salir','exit')+'<div class="info">Pregunta '+(results.length+1)+' de '+questions.length+'</div><div class="stat">'+icon('time')+'<span id="time">'+timeString(elapsed)+'</span></div></div><div class="steps">'+steps+'</div><div class="subject">'+level+'º ESO · '+modes[mode]+(q.kind?' · '+q.kind:'')+'</div>'+
+ const top='<div class="row">'+link('Salir','exit')+'<div class="info">Pregunta '+(results.length+1)+' de '+questions.length+'</div><div class="stat">'+icon('time')+'<span id="time">'+timeString(elapsed)+'</span></div></div><div class="steps">'+steps+'</div>';
+ if(q.type==='place')return boardQuestion(q,top);
+ show('question',top+'<div class="subject">'+level+'º ESO · '+modes[mode]+(q.kind?' · '+q.kind:'')+'</div>'+
  '<h1 class="prompt '+(['names','element'].includes(q.type)?'formula':'')+'">'+q.prompt+'</h1><p class="instruction">'+q.desc+'</p><div class="options '+q.type+'">'+q.options.map((o,i)=>'<button aria-pressed="false" class="option" data-i="'+i+'">'+(q.type==='names'?'<span class="mark" aria-hidden="true"></span>':'')+'<span>'+o+'</span></button>').join('')+'</div><div id="response" role="status"></div><button id="submit" class="action primary" data-do="check" disabled>Comprobar</button>');
  start=performance.now()
 }
@@ -149,31 +326,39 @@ function check(){
 }
 function finish(){
  const score=results.filter(r=>r.ok).length,errors=results.filter(r=>!r.ok);
- beep(score===10?[523,659,784,1046,1318]:[523,659,784],.14);
- show('finish','<div class="subject">'+level+'º ESO · '+modes[mode]+(family!=='all'?' · '+kinds[family]:'')+'</div><h1>'+(score===10?'¡Partida perfecta!':score>=7?'¡Buen trabajo!':'¡Ronda completada!')+'</h1><div class="score">'+score+' / 10</div><div class="summary row"><span>'+score+' '+(score===1?'acierto':'aciertos')+'</span><span class="stat">'+icon('time')+timeString(elapsed)+'</span></div><div class="actions">'+action('Otra partida','again',true)+action('Cambiar modo','menu')+'</div>'+
+ const total=questions.length,grade=Number((10*score/total).toFixed(1)).toLocaleString('es-ES');
+ beep(score===total?[523,659,784,1046,1318]:[523,659,784],.14);
+ show('finish','<div class="subject">'+level+'º ESO · '+modes[mode]+(family!=='all'?' · '+kinds[family]:'')+'</div><h1>'+(score===total?'¡Partida perfecta!':score/total>=.7?'¡Buen trabajo!':'¡Ronda completada!')+'</h1><div class="score">'+grade+' / 10</div><div class="summary row"><span>'+score+' de '+total+' aciertos</span><span class="stat">'+icon('time')+timeString(elapsed)+'</span></div><div class="actions">'+action('Otra partida','again',true)+action('Cambiar modo','menu')+'</div>'+
  (errors.length?'<details><summary>Repasar '+errors.length+(errors.length===1?' fallo':' fallos')+'</summary>'+errors.map(({q,selected})=>'<div class="review"><b>'+q.prompt+'</b><p>Marcaste '+selected.join(' · ')+'</p><p class="solution">Solución · '+q.answers.join(' · ')+'</p><small>'+q.tip+'</small></div>').join('')+'</details>':'')+'<div style="margin-top:16px">'+link('Cambiar curso','home')+'</div>','results')
 }
 function popup(to){
  let leave=to!=='help';
- modal.innerHTML='<h2 id="modalTitle">'+(leave?'¿Salir de la partida?':'Cómo jugar')+'</h2>'+(leave?'<p>Se perderán las respuestas de esta ronda.</p>':'<p>Elige tu curso y un modo. Cada partida tiene <b>10 preguntas</b>. Toca las respuestas y pulsa <b>Comprobar</b>.</p><p>En <b>Tabla periódica</b>, relaciona símbolos y nombres en 2.º. En 4.º marca todos los números de oxidación de la tabla de clase, incluidos los que van entre paréntesis.</p><p>En <b>Formular</b>, elige una fórmula. En <b>Nombrar</b>, selecciona todos los nombres válidos entre los que aparecen.</p><p>Cada pregunta vale un punto. Para conseguirlo debes marcar todas las opciones correctas y ninguna incorrecta. El reloj se para mientras lees cada corrección.</p><a class="link offline" href="QuimiLab.html" download="QuimiLab.html">Descargar el juego para usarlo sin conexión</a>')+'<div class="actions">'+(leave?action('Seguir','close',true)+action('Salir',to):action('Entendido','close',true))+'</div>';
+ modal.innerHTML='<h2 id="modalTitle">'+(leave?'¿Salir de la partida?':'Cómo jugar')+'</h2>'+(leave?'<p>Se perderán las respuestas de esta ronda.</p>':'<p>Elige tu curso y un modo. Las rondas tienen <b>10 preguntas</b>, salvo <b>Colocar elementos</b> en 4.º. En ese juego, toca la casilla de cada uno de los 30 elementos para ver el resultado al instante.</p><p>En <b>Tabla periódica</b>, relaciona símbolos y nombres en 2.º. En 4.º marca todos los números de oxidación de la tabla de clase, incluidos los que van entre paréntesis.</p><p>En <b>Formular</b>, elige una fórmula. En <b>Nombrar</b>, selecciona todos los nombres válidos entre los que aparecen.</p><p>En 4.º omitimos el número romano si el metal solo tiene un número de oxidación en la tabla de clase.</p><p>En los modos con opciones, marca todas las respuestas correctas y ninguna incorrecta. Pulsa <b>Comprobar</b>. La nota se calcula sobre 10. El reloj se para mientras lees cada corrección.</p><a class="link offline" href="QuimiLab.html" download="QuimiLab.html">Descargar el juego para usarlo sin conexión</a>')+'<div class="actions">'+(leave?action('Seguir','close',true)+action('Salir',to):action('Entendido','close',true))+'</div>';
  modal.showModal()
 }
 function go(k){
  if(modal.open)modal.close();
  if(k==='check')return check();
- if(k==='next')return results.length===questions.length?finish():question();
+ if(k==='zoom'){
+  zoomBoard=!zoomBoard;app.querySelector('.board').classList.toggle('zoomed',zoomBoard);
+  $('zoom').setAttribute('aria-pressed',zoomBoard);
+  $('zoom').textContent=zoomBoard?'Ver tabla completa':'Ampliar tabla';return
+ }
+ if(k==='next'&&locked)return results.length===questions.length?finish():question();
  beep();
  if(k==='home')home();
  if(k==='level2'||k==='level4'){level=Number(k.at(-1));menu()}
  if(k==='menu')menu();
  if(k==='exit')popup('menu');
+ if(k==='place'&&level===4){mode=k;play('all');return}
  if(k==='table'||k==='name'||k==='formula'){mode=k;if(k==='table')play('all');else filter()}
  if(k.startsWith('play-'))play(k.slice(5));
  if(k==='again')play(family)
 }
 document.addEventListener('click',e=>{
  let b=e.target.closest('button');if(!b||b.disabled)return;
- if(b.dataset.i!==undefined)choose(Number(b.dataset.i));
+ if(b.dataset.cell!==undefined)placeAnswer(Number(b.dataset.cell));
+ else if(b.dataset.i!==undefined)choose(Number(b.dataset.i));
  else if(b.dataset.do)go(b.dataset.do);
  else if(b.id==='logo')page==='question'?popup('home'):home();
  else if(b.id==='help')popup('help');

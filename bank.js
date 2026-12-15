@@ -32,17 +32,20 @@ const radicals={
  HS:['hidrogenosulfuro',1],HSe:['hidrogenoselenuro',1],HTe:['hidrogenotelururo',1],HCO3:['hidrogenocarbonato',1],HCO2:['hidrogenocarbonito',1],HSO3:['hidrogenosulfito',1],HSO4:['hidrogenosulfato',1],HPO4:['hidrogenofosfato',2],H2PO4:['dihidrogenofosfato',1],HPO3:['hidrogenofosfito',2],H2PO3:['dihidrogenofosfito',1],H2BO3:['dihidrogenoborato',1],HBO3:['hidrogenoborato',2],HAsO3:['hidrogenoarsenito',2],HAsO4:['hidrogenoarsenato',2],HSeO3:['hidrogenoselenito',1],HSeO4:['hidrogenoselenato',1]
 };
 const gcd=(a,b)=>b?gcd(b,a%b):a;
+function ionFormula(s,r,a,b){
+ return s+(a>1?a:'')+(b===1?r:(/[A-Z].*[A-Z]/.test(r)?'('+r+')':r)+b)
+}
 function salts(k,lines){
  for(let line of lines.split('\n').filter(Boolean)){
   let [r,...metals]=line.split(' '),[anion,q]=radicals[r];
   for(let m of metals){
    let [,s,num]=m.match(/^([A-Z][a-z]?)(\d?)$/),{n,ox,level}=elems[s],p=+num||ox[0];
    if(!ox.includes(p)||(!num&&ox.length>1))throw Error(m);
-   let a=q/gcd(p,q),b=p/gcd(p,q),f=s+(a>1?a:'')+(b===1?r:(/[A-Z].*[A-Z]/.test(r)?'('+r+')':r)+b);
+   let a=q/gcd(p,q),b=p/gcd(p,q),f=ionFormula(s,r,a,b);
    let names=[anion+' de '+n+(ox.length>1?'('+roman[p]+')':'')];
    if(k==='b'||k==='h')names.push((r==='O'&&a===1&&b===1?'mon':pref[b])+anion+' de '+pref[a]+n);
    const ion=sub(r),tip=cap(n)+' ('+sign(p)+') y '+ion+' ('+sign(-q)+'). '+(a===1&&b===1?'Las cargas se compensan en proporción 1 a 1.':'La proporción es '+a+' de '+s+' por '+b+' de '+ion+'.')+(b>1&&/[A-Z].*[A-Z]/.test(r)?' Se repite todo el grupo entre paréntesis.':'');
-   add(k,k==='b'||k==='h'?level:4,f,names,tip,r,s)
+   add(k,k==='b'||k==='h'?level:4,f,names,tip,r,s);bank.at(-1).ion={p,a,b}
   }
  }
 }
@@ -103,7 +106,7 @@ HSeO3 Au1 Au3
 HSeO4 Hg1`);
 for(let row of ['CO carbono 2 monóxido','CO2 carbono 4 dióxido','SiO2 silicio 4 dióxido','SO2 azufre 4 dióxido','SO3 azufre 6 trióxido','N2O nitrógeno 1 óxido di','NO nitrógeno 2 monóxido','N2O3 nitrógeno 3 trióxido di','NO2 nitrógeno 4 dióxido','N2O5 nitrógeno 5 pentaóxido di','PCl3 fósforo 3 tricloruro','PCl5 fósforo 5 pentacloruro','CCl4 carbono 4 tetracloruro','CS2 carbono 4 disulfuro','SF6 azufre 6 hexafluoruro']){
  let [f,n,p,name,pre='']=row.split(' '),root=name.endsWith('óxido')?'óxido':name.endsWith('cloruro')?'cloruro':name.endsWith('fluoruro')?'fluoruro':'sulfuro';
- add('b',n==='carbono'||n==='silicio'?2:4,f,[name+' de '+pre+n,root+' de '+n+'('+roman[p]+')'],'El '+n+' actúa con número de oxidación +'+p+'. Los prefijos indican cuántos átomos hay.',root,f[0])
+ add('b',n==='carbono'||n==='silicio'?2:4,f,[name+' de '+pre+n,root+' de '+n+'('+roman[p]+')'],'El '+n+' actúa con número de oxidación +'+p+'. Los prefijos indican cuántos átomos hay.',root,f.match(/^[A-Z][a-z]?/)[0])
 }
 for(let row of ['CH4 carbono metano','SiH4 silicio silano','BH3 boro borano','NH3 nitrógeno amoníaco','PH3 fósforo fosfano','AsH3 arsénico arsano','SbH3 antimonio estibano','GeH4 germanio germano']){
  let [f,n,trad]=row.split(' '),a=+f.at(-1),sys=pref[a]+'hidruro de '+n;
