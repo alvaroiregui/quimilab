@@ -37,6 +37,7 @@ function soundIcon(){
  $('sound').setAttribute('aria-pressed',String(!muted))
 }
 function show(where,html,cls=''){
+ boardObserver?.disconnect();
  page=where;document.body.className=level===4?'four':'';
  app.innerHTML='<section tabindex="-1" class="'+(where==='home'?'home':'panel '+cls)+'">'+html+'</section>';
  app.querySelectorAll('canvas').forEach(cv=>sprite(cv,cv.dataset.art));
@@ -231,18 +232,72 @@ function placeRound(){
   tip:'',options:cells.map(t=>t.n+' ('+t.s+') · '+t.where)
  }))
 }
-let zoomBoard=false;
+let fullBoard=false,boardOffset=0,boardObserver;
 const colIndex=g=>groups.indexOf(g)+(g>2?2:1);
 function boardQuestion(q,top){
  const cols=groups.map(g=>'<span style="grid-column:'+colIndex(g)+';grid-row:1">'+g+'</span>').join('');
  const buttons=cells.map((cell,i)=>'<button class="slot" aria-label="'+cell.where+'" data-cell="'+i+'" style="grid-column:'+colIndex(cell.group)+';grid-row:'+(cell.period+1)+'"></button>').join('');
+ const arrow=(direction,label)=>'<button class="pan '+direction+'" data-do="'+direction+'" aria-label="'+label+'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
  show('question',top+'<div class="subject">4º ESO · Colocar elementos</div>'+
-  '<h1 class="prompt">'+q.prompt+'</h1><p class="instruction">Toca su casilla en la tabla periódica.</p>'+
-  '<div class="viewport"><div class="board'+(zoomBoard?' zoomed':'')+'" role="group" aria-label="Tabla periódica">'+cols+buttons+'</div></div>'+
-  '<div class="boardfoot"><div id="response" role="status"></div><button id="zoom" class="link" data-do="zoom" aria-pressed="'+zoomBoard+'">'+(zoomBoard?'Ver tabla completa':'Ampliar tabla')+'</button></div>'+
+  '<h1 class="prompt">'+q.prompt+'</h1><div id="response" role="status"><p class="instruction">Toca su casilla en la tabla periódica.</p></div>'+
+  '<div class="viewport"><div class="board" role="group" aria-label="Tabla periódica">'+cols+buttons+'</div></div>'+
+  '<div class="boardnav" hidden><div class="rail" aria-hidden="true"><i></i></div>'+
+  arrow('left','Desplazar tabla a la izquierda')+'<button id="zoom" class="link" data-do="zoom"></button>'+arrow('right','Desplazar tabla a la derecha')+'</div>'+
   '<button class="action primary" data-do="next" hidden id="submit">Siguiente elemento</button>','placing');
  paintBoard();
+ const view=app.querySelector('.viewport');
+ view.addEventListener('scroll',syncBoard,{passive:true});
+ layoutBoard();
+ boardObserver=new ResizeObserver(layoutBoard);
+ boardObserver.observe(view);
  start=performance.now()
+}
+function syncBoard(){
+ const view=app.querySelector('.viewport');
+ if(!view||view.clientWidth>=view.scrollWidth)return;
+ const width=view.clientWidth,max=view.scrollWidth-width;
+ boardOffset=Math.max(0,Math.min(max,view.scrollLeft));
+ const thumb=app.querySelector('.rail i');
+ thumb.style.width=100*width/view.scrollWidth+'%';
+ thumb.style.transform='translateX('+100*boardOffset/width+'%)';
+ view.classList.toggle('more-left',boardOffset>=1);
+ view.classList.toggle('more-right',boardOffset<max-1);
+ app.querySelector('.pan.left').disabled=boardOffset<1;
+ app.querySelector('.pan.right').disabled=boardOffset>=max-1
+}
+function layoutBoard(){
+ const view=app.querySelector('.viewport');
+ if(!view)return;
+ const board=view.firstElementChild;
+ const narrow=view.clientWidth<parseFloat(getComputedStyle(board).getPropertyValue('--wide'));
+ const overview=narrow&&fullBoard;
+ board.classList.toggle('overview',overview);
+ app.querySelector('.boardnav').hidden=!narrow;
+ app.querySelector('.boardnav').classList.toggle('compact',overview);
+ $('zoom').textContent=overview?'Ampliar tabla':'Ver tabla completa';
+ $('zoom').setAttribute('aria-pressed',String(overview));
+ const hint=app.querySelector('.instruction');
+ if(hint)hint.textContent=narrow&&!overview?'Desliza la tabla y toca la casilla.':'Toca su casilla en la tabla periódica.';
+ if(narrow&&!overview){view.scrollLeft=boardOffset;syncBoard()}
+ else view.classList.remove('more-left','more-right');
+ if(locked)revealAnswer()
+}
+function panBoard(left){
+ const view=app.querySelector('.viewport');
+ view.scrollTo({left,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+}
+function revealAnswer(){
+ const view=app.querySelector('.viewport'),answer=view.querySelector('.latest:not(.miss)');
+ if(!answer||view.clientWidth>=view.scrollWidth)return;
+ const rect=view.getBoundingClientRect(),target=answer.getBoundingClientRect();
+ const marginLeft=view.scrollLeft>0?14:0,marginRight=view.scrollLeft+view.clientWidth<view.scrollWidth?14:0;
+ if(target.left>=rect.left+marginLeft&&target.right<=rect.right-marginRight)return;
+ // Si caben las dos casillas, mantener a la vista tanto el fallo como la solución.
+ const wrong=view.querySelector('.miss.latest')?.getBoundingClientRect()||target;
+ const start=Math.min(wrong.left,target.left),end=Math.max(wrong.right,target.right);
+ const center=end-start<=rect.width-8?(start+end)/2:(target.left+target.right)/2;
+ view.scrollLeft+=center-rect.left-rect.width/2;
+ syncBoard()
 }
 function paintBoard(){
  // Un hueco marcado en rojo sigue disponible hasta que se coloca su elemento.
@@ -272,9 +327,8 @@ function placeAnswer(i){
  const q=questions[results.length],guess=cells[i],ok=guess===q.cell;
  results.push({q,guess,selected:[q.options[i]],ok});
  beep(ok?[530,670,800]:[300,205],.095);
- const board=app.querySelector('.board');
- board.classList.remove('zoomed');$('zoom').hidden=true;
  paintBoard();
+ revealAnswer();
  app.querySelector('.steps .active').className=ok?'good':'bad';
  $('response').innerHTML='<div class="feedback '+(ok?'':'fail')+'">'+(ok?'✓ ¡Bien!':'× Incorrecto')+'</div><span>'+q.cell.s+' · '+q.cell.where+'</span>';
  const next=$('submit');next.hidden=false;
@@ -298,7 +352,7 @@ function round(l,m,f){
  return shuffle(items).map(c=>compoundQuestion(c,pool,m,l))
 }
 function play(f){
- zoomBoard=false;family=f;questions=round(level,mode,f);elapsed=0;results=[];question()
+ fullBoard=false;boardOffset=0;family=f;questions=round(level,mode,f);elapsed=0;results=[];question()
 }
 function runTime(){return elapsed+(start===null?0:performance.now()-start)}
 function updateTime(){if($('time'))$('time').textContent=timeString(runTime())}
@@ -309,8 +363,9 @@ function question(){
  let steps=questions.map((v,i)=>'<i class="'+(i===results.length?'active':i>results.length?'':results[i].ok?'good':'bad')+'"></i>').join('');
  const top='<div class="row">'+link('Salir','exit')+'<div class="info">Pregunta '+(results.length+1)+' de '+questions.length+'</div><div class="stat">'+icon('time')+'<span id="time">'+timeString(elapsed)+'</span></div></div><div class="steps">'+steps+'</div>';
  if(q.type==='place')return boardQuestion(q,top);
+ const stack=q.type==='formula'&&q.options.some(v=>v.length>8)?' long':'';
  show('question',top+'<div class="subject">'+level+'º ESO · '+modes[mode]+(q.kind?' · '+q.kind:'')+'</div>'+
- '<h1 class="prompt '+(['names','element'].includes(q.type)?'formula':'')+'">'+q.prompt+'</h1><p class="instruction">'+q.desc+'</p><div class="options '+q.type+'">'+q.options.map((o,i)=>'<button aria-pressed="false" class="option" data-i="'+i+'">'+(q.type==='names'?'<span class="mark" aria-hidden="true"></span>':'')+'<span>'+o+'</span></button>').join('')+'</div><div id="response" role="status"></div><button id="submit" class="action primary" data-do="check" disabled>Comprobar</button>');
+ '<h1 class="prompt '+(['names','element'].includes(q.type)?'formula':'')+'">'+q.prompt+'</h1><p class="instruction">'+q.desc+'</p><div class="options '+q.type+stack+'">'+q.options.map((o,i)=>'<button aria-pressed="false" class="option" data-i="'+i+'">'+(q.type==='names'?'<span class="mark" aria-hidden="true"></span>':'')+'<span>'+o+'</span></button>').join('')+'</div><div id="response" role="status"></div><button id="submit" class="action primary" data-do="check" disabled>Comprobar</button>');
  start=performance.now()
 }
 function choose(i){
@@ -349,18 +404,22 @@ function finish(){
 }
 function popup(to){
  let leave=to!=='help';
- modal.innerHTML='<h2 id="modalTitle">'+(leave?'¿Salir de la partida?':'Cómo jugar')+'</h2>'+(leave?'<p>Se perderán las respuestas de esta ronda.</p>':'<p>Elige tu curso y un modo. Las rondas tienen <b>10 preguntas</b>, salvo <b>Colocar elementos</b> en 4.º. Toca la casilla de cada uno de los 30 elementos. Los aciertos se quedan en verde. Si fallas, el hueco que has tocado queda en rojo y el símbolo aparece en naranja en su sitio. Puedes volver a elegir los huecos rojos.</p><p>En <b>Tabla periódica</b>, relaciona símbolos y nombres en 2.º. En 4.º marca todos los números de oxidación de la tabla de clase, incluidos los que van entre paréntesis.</p><p>En <b>Formular</b>, elige una fórmula. En <b>Nombrar</b>, selecciona todos los nombres válidos entre los que aparecen.</p><p>En 4.º omitimos el número romano si el metal solo tiene un número de oxidación en la tabla de clase.</p><p>En los modos con opciones, marca todas las respuestas correctas y ninguna incorrecta. Pulsa <b>Comprobar</b>. La nota se calcula sobre 10. El reloj se para mientras lees cada corrección.</p><a class="link offline" href="QuimiLab.html" download="QuimiLab.html">Descargar el juego para usarlo sin conexión</a>')+'<div class="actions">'+(leave?action('Seguir','close',true)+action('Salir',to):action('Entendido','close',true))+'</div>';
+ modal.innerHTML='<h2 id="modalTitle">'+(leave?'¿Salir de la partida?':'Cómo jugar')+'</h2>'+(leave?'<p>Se perderán las respuestas de esta ronda.</p>':'<p>Elige tu curso y un modo. Las rondas tienen <b>10 preguntas</b>, salvo <b>Colocar elementos</b> en 4.º. Desliza la tabla hacia los lados y toca la casilla de cada uno de los 30 elementos. Los aciertos se quedan en verde. Si fallas, el hueco que has tocado queda en rojo y el símbolo aparece en naranja en su sitio. Puedes volver a elegir los huecos rojos.</p><p>En <b>Tabla periódica</b>, relaciona símbolos y nombres en 2.º. En 4.º marca todos los números de oxidación de la tabla de clase, incluidos los que van entre paréntesis.</p><p>En <b>Formular</b>, elige una fórmula. En <b>Nombrar</b>, selecciona todos los nombres válidos entre los que aparecen.</p><p>En 4.º omitimos el número romano si el metal solo tiene un número de oxidación en la tabla de clase.</p><p>En los modos con opciones, marca todas las respuestas correctas y ninguna incorrecta. Pulsa <b>Comprobar</b>. La nota se calcula sobre 10. El reloj se para mientras lees cada corrección.</p><a class="link offline" href="QuimiLab.html?v=6" download="QuimiLab.html">Descargar el juego para usarlo sin conexión</a>')+'<div class="actions">'+(leave?action('Seguir','close',true)+action('Salir',to):action('Entendido','close',true))+'</div>';
  modal.showModal()
 }
 function go(k){
  if(modal.open)modal.close();
  if(k==='check')return check();
- if(k==='zoom'){
-  zoomBoard=!zoomBoard;app.querySelector('.board').classList.toggle('zoomed',zoomBoard);
-  $('zoom').setAttribute('aria-pressed',zoomBoard);
-  $('zoom').textContent=zoomBoard?'Ver tabla completa':'Ampliar tabla';return
+ if(k==='zoom'){fullBoard=!fullBoard;layoutBoard();return}
+ if(k==='left'||k==='right'){
+  const view=app.querySelector('.viewport');
+  panBoard(view.scrollLeft+(k==='left'?-1:1)*(view.clientWidth-54));return
  }
- if(k==='next'&&locked)return results.length===questions.length?finish():question();
+ if(k==='next'&&locked){
+  // El último evento de desplazamiento puede seguir pendiente al avanzar.
+  if(mode==='place')syncBoard();
+  return results.length===questions.length?finish():question()
+ }
  beep();
  if(k==='home')home();
  if(k==='level2'||k==='level4'){level=Number(k.at(-1));menu()}
