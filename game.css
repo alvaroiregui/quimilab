@@ -115,6 +115,11 @@ dialog::backdrop{background:#0b0a23c9;backdrop-filter:blur(4px)}
 dialog p{margin-top:14px;font-size:.94rem;color:#e3dffc;line-height:1.4}
 dialog b{color:var(--tint)}
 dialog .actions{gap:10px}
+.help-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 12px}
+.help-title h2{outline:none}
+.help-title .projects{display:inline-flex;align-items:center;min-height:40px;color:var(--tint);white-space:nowrap}
+.help-title .projects:hover{color:var(--paper)}
+.help-title .projects:focus-visible{outline:2px solid #ffdf71;outline-offset:3px;border-radius:4px}
 dialog button{font-size:.94rem}
 @media(max-width:700px){
  :root{font-size:16px}header{padding-top:18px}#logo .pixel{width:114px}#logo img{width:33px}.square{height:39px;width:40px}.tools{gap:10px}
